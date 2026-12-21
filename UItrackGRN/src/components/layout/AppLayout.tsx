@@ -2,21 +2,18 @@ import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useRouterState } from "@tanstack/react-router";
 import { Download, WifiOff, X } from "lucide-react";
+import { useAppInstall } from "@/hooks/use-app-install";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { AppFooter } from "@/components/layout/AppFooter";
 import { Button } from "@/components/ui/button";
 
-interface InstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
-
 export function AppLayout({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const { canPrompt, install } = useAppInstall();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useEffect(() => {
@@ -29,27 +26,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       window.removeEventListener("offline", update);
     };
   }, []);
-
-  useEffect(() => {
-    const capturePrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as InstallPromptEvent);
-    };
-    const clearPrompt = () => setInstallPrompt(null);
-    window.addEventListener("beforeinstallprompt", capturePrompt);
-    window.addEventListener("appinstalled", clearPrompt);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", capturePrompt);
-      window.removeEventListener("appinstalled", clearPrompt);
-    };
-  }, []);
-
-  const install = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstallPrompt(null);
-  };
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
@@ -65,7 +41,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </span>
           </div>
         ) : null}
-        {installPrompt ? (
+        {canPrompt && !bannerDismissed ? (
           <div className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-2 text-sm">
             <Download className="h-4 w-4 text-primary" />
             <span className="flex-1 truncate">
@@ -79,7 +55,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               size="icon"
               variant="ghost"
               className="h-7 w-7"
-              onClick={() => setInstallPrompt(null)}
+              onClick={() => setBannerDismissed(true)}
               aria-label="Dismiss install prompt"
             >
               <X className="h-4 w-4" />

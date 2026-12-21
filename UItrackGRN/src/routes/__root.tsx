@@ -10,6 +10,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { AppInstallProvider } from "@/components/layout/AppInstall";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -104,6 +105,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: publicUrl("favicon.ico"), type: "image/x-icon" },
+      { rel: "apple-touch-icon", href: publicUrl("branding/trackgrn-192.png") },
       { rel: "manifest", href: publicUrl("manifest.webmanifest") },
       {
         rel: "stylesheet",
@@ -121,6 +123,15 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        {/* Chromium can offer installation before the Pages bundle hydrates. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.addEventListener("beforeinstallprompt", function (event) {
+              event.preventDefault();
+              window.trackGrnInstallPrompt = event;
+            }, { once: true });`,
+          }}
+        />
         <HeadContent />
       </head>
       <body>
@@ -150,8 +161,10 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <TooltipProvider delayDuration={200}>
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
+          <AppInstallProvider>
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </AppInstallProvider>
           <Toaster position="top-right" richColors />
         </TooltipProvider>
       </ThemeProvider>
