@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CircleHelp, LogOut, Menu, Search, Settings, UserRound } from "lucide-react";
+import {
+  Bell,
+  CircleHelp,
+  Download,
+  LogOut,
+  Menu,
+  Search,
+  Settings,
+  UserRound,
+} from "lucide-react";
+import { useAppInstall } from "@/hooks/use-app-install";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -23,6 +33,7 @@ import { getDashboardData, getStoredUser, logout } from "@/services/api";
 import { useBranding } from "@/hooks/use-branding";
 
 export function TopHeader() {
+  const { installed, busy, install } = useAppInstall();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -195,6 +206,11 @@ export function TopHeader() {
                 <Settings className="mr-2 h-4 w-4" /> Configuration
               </Link>
             </DropdownMenuItem>
+            {!installed && (
+              <DropdownMenuItem disabled={busy} onSelect={() => void install()}>
+                <Download className="mr-2 h-4 w-4" /> Download App
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => {

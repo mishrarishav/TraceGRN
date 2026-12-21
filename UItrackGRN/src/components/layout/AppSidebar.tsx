@@ -1,18 +1,48 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Download, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useAppInstall } from "@/hooks/use-app-install";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { navGroups, navItems } from "@/components/layout/nav";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export function SidebarNav({
-  collapsed,
-  onNavigate,
-}: {
+interface SidebarNavProps {
   collapsed?: boolean;
   onNavigate?: () => void;
-}) {
+}
+
+export function SidebarNav(props: SidebarNavProps) {
+  const { installed, busy, install } = useAppInstall();
+  return (
+    <>
+      <SidebarLinks {...props} />
+      {!installed && (
+        <div className="shrink-0 border-t border-sidebar-border p-2">
+          <Button
+            variant="ghost"
+            className={cn(
+              "w-full justify-start gap-3 px-3 text-primary hover:text-primary",
+              props.collapsed && "justify-center px-0",
+            )}
+            aria-label="Download App"
+            title="Download App"
+            disabled={busy}
+            onClick={() => {
+              void install();
+              props.onNavigate?.();
+            }}
+          >
+            <Download className="h-4.5 w-4.5" />
+            {!props.collapsed && "Download App"}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function SidebarLinks({ collapsed, onNavigate }: SidebarNavProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
