@@ -107,7 +107,6 @@ for (const [name, input] of [
   test(`issue uses only Label ID from ${name}`, async ({ page }) => {
     const { scanner, lookups, writes } = await openIssue(page);
     await scanner.fill(input!);
-    await page.getByRole("button", { name: "Scan & Issue", exact: true }).click();
     await expect(page.getByText(`${labelUid} issued to STORE-EXIT-01`)).toBeVisible();
     expect(lookups).toEqual([`/api/labels/${labelUid}?purpose=issue`]);
     expect(writes).toHaveLength(1);
@@ -150,7 +149,7 @@ test("a QR without Label ID makes no lookup or issue request", async ({ page }) 
   const { scanner, lookups, writes } = await openIssue(page);
   await scanner.fill(payload.split("\n").slice(0, -1).join("\n"));
   await page.getByRole("button", { name: "Scan & Issue", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Label ID not found");
+  await expect(page.getByRole("alertdialog")).toContainText("Label ID not found");
   expect(lookups).toEqual([]);
   expect(writes).toEqual([]);
 });
@@ -166,7 +165,16 @@ for (const [code, message] of [
     const { scanner, lookups, writes } = await openIssue(page, code);
     await scanner.fill(payload);
     await scanner.press("Enter");
-    await expect(page.getByRole("alert")).toContainText(message!);
+    const alert = page.getByRole("alertdialog");
+    await expect(alert).toContainText(message!);
+    if (code === "ALREADY_ISSUED") await expect(alert).toHaveAccessibleName("Duplicate Found");
+    await expect(scanner).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Enter");
+    await expect(alert).toBeVisible();
+    await alert.getByRole("button", { name: "Continue" }).click();
+    await expect(scanner).toBeFocused();
+    await expect(scanner).toHaveValue("");
     expect(lookups).toEqual([`/api/labels/${labelUid}?purpose=issue`]);
     expect(writes).toEqual([]);
   });

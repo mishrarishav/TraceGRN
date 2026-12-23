@@ -51,7 +51,9 @@ function LoginPage() {
       toast.success(`Welcome back, ${session.user.fullName}`, {
         description: `${session.user.roleDisplay} · authenticated against TrackGRN API`,
       });
-      void navigate({ to: "/" });
+      const resume = sessionStorage.getItem("trackgrn-return-to-issue") === "1";
+      sessionStorage.removeItem("trackgrn-return-to-issue");
+      void navigate({ to: resume ? "/issue" : "/" });
     } catch (error) {
       toast.error("Sign in failed", {
         description: error instanceof ApiError ? error.message : "API is unavailable.",

@@ -20,10 +20,17 @@ import { extractLabelUid } from "@/lib/label-scan";
 
 export const API_BASE_URL = import.meta.env["VITE_API_BASE_URL"] || "/api";
 export const PRINT_AGENT_INSTALLER_URL = `${API_BASE_URL.replace(/\/api\/?$/, "")}/downloads/TrackGRN-PrintAgent.msi`;
-export const APP_VERSION = "1.2.2";
+export const APP_VERSION = "1.2.3";
 const ACCESS_TOKEN_KEY = "trackgrn-access-token";
 const REFRESH_TOKEN_KEY = "trackgrn-refresh-token";
 const USER_KEY = "trackgrn-user";
+const SESSION_KEY = "trackgrn-session";
+export const SESSION_EXPIRED = "trackgrn-session-expired";
+
+// Stable across token rotation, different on each new sign-in.
+export function sessionId() {
+  return browserStorage()?.getItem(SESSION_KEY) ?? null;
+}
 
 export interface CurrentUser {
   id: string;
@@ -94,6 +101,7 @@ export function clearSession() {
   storage?.removeItem(ACCESS_TOKEN_KEY);
   storage?.removeItem(REFRESH_TOKEN_KEY);
   storage?.removeItem(USER_KEY);
+  storage?.removeItem(SESSION_KEY);
 }
 
 async function parseProblem(response: Response): Promise<ApiProblem> {
@@ -104,24 +112,58 @@ async function parseProblem(response: Response): Promise<ApiProblem> {
   }
 }
 
-async function refreshSession(): Promise<boolean> {
-  const refreshToken = browserStorage()?.getItem(REFRESH_TOKEN_KEY);
-  if (!refreshToken) return false;
-  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  });
-  if (!response.ok) {
-    clearSession();
-    return false;
-  }
-  saveSession((await response.json()) as LoginResponse);
-  return true;
+function expireSession() {
+  clearSession();
+  window.dispatchEvent(new Event(SESSION_EXPIRED));
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+let refreshing: { token: string; promise: Promise<boolean> } | undefined;
+
+function refreshSession(token: string, session: string | null) {
+  if (refreshing?.token === token) return refreshing.promise;
+  const storage = window.localStorage;
+  // A delayed 401 (or a different tab) may already have a replacement token.
+  const rotate = async () => {
+    const current = storage.getItem(ACCESS_TOKEN_KEY);
+    if (!current || sessionId() !== session) return false;
+    if (current !== token) return true;
+    const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
+    if (!refreshToken) {
+      expireSession();
+      return false;
+    }
+    const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+    const replacement = response.ok ? ((await response.json()) as LoginResponse) : null;
+    if (sessionId() !== session || !isAuthenticated()) return false;
+    if (storage.getItem(ACCESS_TOKEN_KEY) !== token) return true;
+    if (response.status === 401 || response.status === 403) {
+      expireSession();
+      return false;
+    }
+    if (!replacement?.accessToken || !replacement.refreshToken || !replacement.user) {
+      throw new ApiError("Could not refresh your session. Try again.", response.status);
+    }
+    saveSession(replacement);
+    return true;
+  };
+
+  // Share one request within this page and serialize rotation across browser/PWA tabs.
+  const task = async () =>
+    navigator.locks ? navigator.locks.request("trackgrn-refresh", rotate) : rotate();
+  const promise = task().finally(() => {
+    if (refreshing?.promise === promise) refreshing = undefined;
+  });
+  refreshing = { token, promise };
+  return promise;
+}
+
+async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const storage = browserStorage();
+  const session = sessionId();
   const headers = new Headers(init.headers);
   const token = storage?.getItem(ACCESS_TOKEN_KEY);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -130,9 +172,25 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true)
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
-  if (response.status === 401 && retry && !path.startsWith("/auth/")) {
-    if (await refreshSession()) return apiRequest<T>(path, init, false);
+  if (response.status === 401 && token && (!path.startsWith("/auth/") || path === "/auth/me")) {
+    if (
+      retry &&
+      (await refreshSession(token, session)) &&
+      sessionId() === session &&
+      isAuthenticated()
+    ) {
+      return request(path, init, false);
+    }
+    if (!retry && sessionId() === session && storage?.getItem(ACCESS_TOKEN_KEY) === token) {
+      expireSession();
+    }
+    throw new ApiError("Session expired. Sign in again to continue.", 401);
   }
+  return response;
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await request(path, init);
   if (!response.ok) {
     const problem = await parseProblem(response);
     const validation = problem.errors ? Object.values(problem.errors).flat()[0] : undefined;
@@ -162,6 +220,7 @@ export async function login(username: string, password: string) {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
+  browserStorage()?.setItem(SESSION_KEY, createRuntimeId("session"));
   saveSession(session);
   return session;
 }
@@ -539,12 +598,8 @@ export async function downloadReport(
 ) {
   const query = new URLSearchParams();
   Object.entries(filters).forEach(([key, value]) => value && query.set(key, value));
-  const headers = new Headers({ "X-Device-Id": getDeviceId() });
-  const token = browserStorage()?.getItem(ACCESS_TOKEN_KEY);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(
-    `${API_BASE_URL}/reports/${encodeURIComponent(reportId)}/export?${query.toString()}`,
-    { headers },
+  const response = await request(
+    `/reports/${encodeURIComponent(reportId)}/export?${query.toString()}`,
   );
   if (!response.ok) {
     const problem = await parseProblem(response);
