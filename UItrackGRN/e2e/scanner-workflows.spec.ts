@@ -86,6 +86,8 @@ test.describe("scanner lifecycle", () => {
     await scanner.fill(qrPayload);
     await scanner.press("Enter");
     await expect(page.getByText("Label must be inwarded before issue").first()).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(scanner).toBeFocused();
 
     await printAndInwardLabel(page, request, label);
     scanner = page.getByPlaceholder("Scan full QR payload or enter Label UID");
